@@ -46,6 +46,11 @@
   animation: banter-blink 1.06s step-end infinite;
 }
 
+/* Conversation text size; the user's choice is set on :root by
+   assets/js/chat_font_size.js. Content inside should size in em. */
+:root { --chat-font-size: 13px; }
+.chat-text { font-size: var(--chat-font-size); }
+
 /* Rendered markdown (assistant messages) */
 .markdown {
   color: var(--color-term-fg);

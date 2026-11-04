@@ -51,7 +51,7 @@ defmodule BanterWeb.ChatComponents do
 
   defp tool_call_line(assigns) do
     ~H"""
-    <div class="text-sm">
+    <div>
       <span class="text-term-amber select-none">$</span>
       <span class="text-term-cyan">{tool_name(@tool_call)}</span>
       <span class="text-term-faint">{tool_args(@tool_call)}</span>
@@ -69,7 +69,7 @@ defmodule BanterWeb.ChatComponents do
       |> assign(:rest_length, if(rest, do: String.length(rest), else: 0))
 
     ~H"""
-    <div id={@id} class="group/result text-sm text-term-dim">
+    <div id={@id} class="group/result text-term-dim">
       <span class="text-term-faint select-none">⎿ </span><span class="whitespace-pre-wrap break-words">{@preview}</span>
       <%= if @rest do %>
         <span class="hidden group-[.expanded]/result:inline whitespace-pre-wrap break-words">{@rest}</span>
@@ -115,7 +115,7 @@ defmodule BanterWeb.ChatComponents do
 
   def run_status(assigns) do
     ~H"""
-    <div id="run-status" class="flex items-center gap-2 px-4 py-1 text-sm text-term-dim">
+    <div id="run-status" class="flex items-center gap-2 px-4 py-1 text-term-dim">
       <.icon name="hero-arrow-path" class="size-3.5 animate-spin text-term-violet" />
       <span>{@status}</span>
     </div>

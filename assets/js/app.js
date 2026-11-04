@@ -24,12 +24,15 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/banter"
 import topbar from "../vendor/topbar"
+import {ChatFontSize, restoreChatFontSize} from "./chat_font_size"
+
+restoreChatFontSize()
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks},
+  hooks: {...colocatedHooks, ChatFontSize},
 })
 
 // Show progress bar on live navigation and form submits

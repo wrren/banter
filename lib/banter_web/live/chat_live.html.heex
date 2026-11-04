@@ -175,6 +175,44 @@
             <.icon name="hero-chevron-right" class="size-4" />
           </button>
           <h1 class="min-w-0 flex-1 truncate text-sm text-term-fg">{@conversation.title}</h1>
+          <div
+            id="font-size-control"
+            phx-hook="ChatFontSize"
+            phx-update="ignore"
+            class="flex shrink-0 items-center rounded border border-term-border text-xs text-term-faint"
+          >
+            <button
+              id="font-size-decrease"
+              type="button"
+              data-font-step="-1"
+              title="Smaller text"
+              aria-label="Decrease font size"
+              class="px-1.5 py-0.5 transition-colors hover:text-term-fg disabled:opacity-40 disabled:hover:text-term-faint cursor-pointer disabled:cursor-not-allowed"
+            >
+              A−
+            </button>
+            <button
+              id="font-size-reset"
+              type="button"
+              data-font-step="reset"
+              data-font-size-label
+              title="Reset text size"
+              aria-label="Reset font size"
+              class="min-w-[4.5ch] border-x border-term-border px-1 py-0.5 tabular-nums transition-colors hover:text-term-fg cursor-pointer"
+            >
+              13px
+            </button>
+            <button
+              id="font-size-increase"
+              type="button"
+              data-font-step="1"
+              title="Larger text"
+              aria-label="Increase font size"
+              class="px-1.5 py-0.5 transition-colors hover:text-term-fg disabled:opacity-40 disabled:hover:text-term-faint cursor-pointer disabled:cursor-not-allowed"
+            >
+              A+
+            </button>
+          </div>
           <span id="current-model" class="shrink-0 text-xs text-term-faint">
             {@conversation.model}
           </span>
@@ -183,7 +221,7 @@
         <div
           id="chat-scroll"
           phx-hook=".AutoScroll"
-          class="flex-1 overflow-y-auto py-2 text-[13px]"
+          class="chat-text flex-1 overflow-y-auto py-2"
         >
           <div id="messages" phx-update="stream">
             <div id="messages-empty" class="hidden only:block px-4 py-2 text-sm text-term-faint">
@@ -203,7 +241,7 @@
           <.run_status :if={@running && @status} status={@status} />
         </div>
 
-        <div class="border-t border-term-border px-4 py-3 text-[13px]">
+        <div class="chat-text border-t border-term-border px-4 py-3">
           <.form for={@form} id="chat-form" phx-submit="send" class="flex items-end gap-2">
             <span class="text-term-green select-none pb-1.5 font-bold">❯</span>
             <textarea
