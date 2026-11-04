@@ -19,6 +19,8 @@ defmodule Banter.Conversations.Runner do
     * `{:run_failed, conversation_id, reason}`
   """
 
+  require Logger
+
   alias Banter.{Accounts, Conversations, LLM, Tools}
   alias Banter.Conversations.Conversation
 
@@ -68,6 +70,18 @@ defmodule Banter.Conversations.Runner do
       {:ok, _} ->
         try do
           do_run(conversation_id, opts)
+        catch
+          # A crash must still end the run for subscribers; otherwise UIs
+          # stay in the "running" state and refuse further messages.
+          kind, reason ->
+            Logger.error(
+              "run for conversation #{conversation_id} crashed:\n" <>
+                Exception.format(kind, reason, __STACKTRACE__)
+            )
+
+            reason = "internal error (see server logs)"
+            broadcast(conversation_id, {:run_failed, conversation_id, reason})
+            {:error, reason}
         after
           Registry.unregister(Banter.RunnerRegistry, conversation_id)
         end
@@ -140,6 +154,10 @@ defmodule Banter.Conversations.Runner do
       )
     end)
     |> case do
+      {:ok, %{"content" => content, "tool_calls" => tool_calls}, _usage}
+      when content in [nil, ""] and tool_calls in [nil, []] ->
+        {:error, "the model returned an empty response"}
+
       {:ok, response, usage} ->
         {:ok, message} = persist_assistant_message(conversation, response)
         Conversations.create_message_usage(message, usage)
@@ -196,6 +214,7 @@ defmodule Banter.Conversations.Runner do
         context = %{conversation: conversation}
 
         case Tools.execute(user, name, args, context) do
+          {:ok, result} when result in [nil, ""] -> {:ok, "(no output)"}
           {:ok, result} -> {:ok, result}
           {:error, reason} -> {:error, "Error: #{reason}"}
         end

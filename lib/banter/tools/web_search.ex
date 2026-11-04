@@ -59,6 +59,9 @@ defmodule Banter.Tools.WebSearch do
       url: "/web/search",
       params: [q: query, count: count],
       headers: headers(key),
+      # One retry covers rate limits and blips without stalling the agent
+      # run through Req's default three attempts.
+      max_retries: 1,
       # Ask for (and transparently decompress) gzipped responses. Do NOT
       # set `accept-encoding` manually: that bypasses Req's decompression
       # and leaves the body as raw gzip bytes.

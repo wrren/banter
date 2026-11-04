@@ -213,6 +213,43 @@ defmodule Banter.Conversations.RunnerTest do
     assert [%{role: "user"}] = Conversations.list_messages(conversation)
   end
 
+  test "an empty model reply fails the run", %{conversation: conversation} do
+    MockLLM.set_script([{:text, ""}])
+
+    assert {:error, "the model returned an empty response"} = Runner.run(conversation.id)
+
+    assert_received {:run_failed, id, "the model returned an empty response"}
+                    when id == conversation.id
+
+    assert [%{role: "user"}] = Conversations.list_messages(conversation)
+  end
+
+  test "empty tool results are stored as a placeholder", %{conversation: conversation} do
+    MockTool.set_result({:ok, ""})
+
+    MockLLM.set_script([
+      {:tool_call, "mock_tool", %{"input" => "x"}},
+      {:text, "Done."}
+    ])
+
+    assert :ok = Runner.run(conversation.id)
+
+    assert [%{role: "user"}, _, %{role: "tool", content: "(no output)"}, _] =
+             Conversations.list_messages(conversation)
+  end
+
+  test "a crashing run still broadcasts run_failed and unregisters" do
+    missing_id = -1
+    Runner.subscribe(missing_id)
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      assert {:error, _reason} = Runner.run(missing_id)
+    end)
+
+    assert_received {:run_failed, ^missing_id, _reason}
+    refute Runner.running?(missing_id)
+  end
+
   test "tool call loops are capped", %{conversation: conversation} do
     MockTool.set_result({:ok, "again"})
 

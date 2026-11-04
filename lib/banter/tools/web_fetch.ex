@@ -75,6 +75,10 @@ defmodule Banter.Tools.WebFetch do
       url: url,
       headers: [{"user-agent", @user_agent}],
       receive_timeout: 15_000,
+      # Arbitrary sites that time out rarely recover on retry, and Req's
+      # default retries (3, with backoff) stall the agent run for over a
+      # minute. Fail fast; the model can choose another source.
+      retry: false,
       # Ask for (and transparently decompress) gzipped responses. Do NOT
       # set `accept-encoding` manually: that bypasses Req's decompression
       # and leaves the body as raw gzip bytes.

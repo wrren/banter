@@ -115,6 +115,23 @@ defmodule Banter.LLM.OpenAITest do
     assert message =~ "invalid api key"
   end
 
+  test "returns an error when the stream reports one mid-response" do
+    stub_stream(fn conn, _request ->
+      conn
+      |> Plug.Conn.put_resp_content_type("text/event-stream")
+      |> Plug.Conn.send_resp(
+        200,
+        sse([
+          ~s({"choices":[{"delta":{"content":"Hel"}}]}),
+          ~s({"error":{"code":502,"message":"upstream timed out"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]})
+        ])
+      )
+    end)
+
+    assert {:error, message} = OpenAI.chat([], stream_to: self())
+    assert message =~ "upstream timed out"
+  end
+
   test "uses the model from options over config" do
     stub_stream(fn conn, request ->
       assert request["model"] == "other-model"

@@ -66,11 +66,13 @@ defmodule Banter.LLM.OpenAI do
     |> Req.post()
     |> case do
       {:ok, %{status: status}} when status in 200..299 ->
-        state = Agent.get(acc, fn x -> x end)
-        result = build_result(state)
+        case Agent.get(acc, fn x -> x end) do
+          %{error: nil} = state ->
+            {message, usage} = build_result(state)
+            {:ok, message, usage}
 
-        case result do
-          {message, usage} -> {:ok, message, usage}
+          %{error: error} ->
+            {:error, "LLM request failed: #{error}"}
         end
 
       {:ok, %{status: status}} ->
@@ -92,7 +94,7 @@ defmodule Banter.LLM.OpenAI do
   ## Streaming accumulation
 
   defp initial_state do
-    %{buffer: "", raw: "", content: "", tool_calls: %{}, usage: nil}
+    %{buffer: "", raw: "", content: "", tool_calls: %{}, usage: nil, error: nil}
   end
 
   defp process_chunk(acc, stream_to, chunk) do
@@ -109,6 +111,12 @@ defmodule Banter.LLM.OpenAI do
 
   defp handle_event(acc, stream_to, event) do
     with {:ok, decoded} <- Jason.decode(event) do
+      # Providers like OpenRouter report upstream failures mid-stream as an
+      # `error` event on an HTTP 200 response.
+      if error = decoded["error"] do
+        handle_stream_error(acc, error)
+      end
+
       if Map.has_key?(decoded, "usage") do
         handle_usage(acc, decoded["usage"])
       end
@@ -147,6 +155,17 @@ defmodule Banter.LLM.OpenAI do
           }
       }
     )
+  end
+
+  defp handle_stream_error(acc, error) do
+    message =
+      case error do
+        %{"message" => message} when is_binary(message) -> message
+        message when is_binary(message) -> message
+        other -> inspect(other)
+      end
+
+    Agent.update(acc, &%{&1 | error: message})
   end
 
   defp handle_delta(acc, stream_to, delta) do
