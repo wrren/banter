@@ -1,6 +1,7 @@
 defmodule BanterWeb.SettingsLive do
   @moduledoc """
-  Account settings: change password, manage providers and models.
+  Account settings: change password, pick a theme, manage providers and
+  models.
 
   Changing the password invalidates all sessions, so on success the user
   is redirected to the login page to sign back in with the new password.
@@ -8,6 +9,7 @@ defmodule BanterWeb.SettingsLive do
   use BanterWeb, :live_view
 
   alias Banter.{Accounts, Providers}
+  alias BanterWeb.Theme
 
   @impl true
   def mount(_params, _session, socket) do
@@ -21,6 +23,7 @@ defmodule BanterWeb.SettingsLive do
        providers: providers,
        provider_form: to_form(%{}, as: :provider),
        model_forms: %{},
+       themes: Theme.themes(),
        page_title: "settings · banter"
      )}
   end
@@ -187,6 +190,12 @@ defmodule BanterWeb.SettingsLive do
               account
             </a>
             <a
+              href="#appearance"
+              class="block px-3 py-1.5 text-sm text-term-dim transition-colors hover:text-term-fg"
+            >
+              appearance
+            </a>
+            <a
               href="#providers"
               class="block px-3 py-1.5 text-sm text-term-dim transition-colors hover:text-term-fg"
             >
@@ -275,6 +284,61 @@ defmodule BanterWeb.SettingsLive do
                     change password
                   </.button>
                 </.form>
+              </section>
+
+              <%!-- Appearance --%>
+              <section id="appearance" class="scroll-mt-6 space-y-3">
+                <div>
+                  <h2 class="text-sm text-term-green font-medium">appearance</h2>
+                  <p class="text-xs text-term-faint">
+                    colour theme — saved in this browser
+                  </p>
+                </div>
+
+                <div
+                  id="theme-picker"
+                  phx-hook="ThemePicker"
+                  phx-update="ignore"
+                  data-cookie={Theme.cookie()}
+                  class="grid grid-cols-2 gap-2 sm:grid-cols-3"
+                >
+                  <button
+                    :for={theme <- @themes}
+                    type="button"
+                    id={"theme-#{theme.id}"}
+                    data-theme={theme.id}
+                    data-theme-option={theme.id}
+                    aria-pressed="false"
+                    class="group/theme rounded-md border border-term-border bg-term-bg p-2 text-left transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:border-term-dim aria-pressed:border-term-green aria-pressed:ring-1 aria-pressed:ring-term-green"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="truncate text-xs text-term-fg">{theme.name}</span>
+                      <.icon
+                        name="hero-check"
+                        class="size-3.5 shrink-0 text-term-green opacity-0 transition-opacity group-aria-pressed/theme:opacity-100"
+                      />
+                    </div>
+                    <div class="mt-2 space-y-0.5 rounded border border-term-border bg-term-panel px-2 py-1.5 text-[11px] leading-tight">
+                      <div class="truncate">
+                        <span class="text-term-green">❯</span>
+                        <span class="text-term-fg">hello</span>
+                      </div>
+                      <div class="truncate">
+                        <span class="text-term-amber">$</span>
+                        <span class="text-term-cyan">web_search</span>
+                        <span class="text-term-faint">"themes"</span>
+                      </div>
+                      <div class="truncate text-term-dim">⎿ 5 results</div>
+                    </div>
+                    <div class="mt-2 flex gap-1">
+                      <span class="size-2 rounded-full bg-term-green" />
+                      <span class="size-2 rounded-full bg-term-cyan" />
+                      <span class="size-2 rounded-full bg-term-amber" />
+                      <span class="size-2 rounded-full bg-term-red" />
+                      <span class="size-2 rounded-full bg-term-violet" />
+                    </div>
+                  </button>
+                </div>
               </section>
 
               <%!-- Providers --%>

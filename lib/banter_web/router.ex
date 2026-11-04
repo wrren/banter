@@ -2,10 +2,12 @@ defmodule BanterWeb.Router do
   use BanterWeb, :router
 
   import BanterWeb.UserAuth
+  import BanterWeb.Theme, only: [fetch_theme: 2]
 
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
+    plug :fetch_theme
     plug :fetch_live_flash
     plug :put_root_layout, html: {BanterWeb.Layouts, :root}
     plug :protect_from_forgery

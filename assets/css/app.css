@@ -13,19 +13,192 @@
    The heroicons installation itself is managed by your mix.exs */
 @plugin "../vendor/heroicons";
 
-/* Banter terminal theme */
-@theme {
-  --color-term-bg: oklch(0.16 0.008 260);
-  --color-term-panel: oklch(0.19 0.01 260);
-  --color-term-border: oklch(0.27 0.012 260);
-  --color-term-fg: oklch(0.87 0.015 250);
-  --color-term-dim: oklch(0.6 0.02 250);
-  --color-term-faint: oklch(0.45 0.02 250);
-  --color-term-green: oklch(0.8 0.17 155);
-  --color-term-cyan: oklch(0.82 0.12 210);
-  --color-term-amber: oklch(0.82 0.14 85);
-  --color-term-red: oklch(0.7 0.18 25);
-  --color-term-violet: oklch(0.72 0.16 300);
+/* Banter terminal theme. `inline` makes utilities read the --term-*
+   palette variables where they are used, so any element carrying
+   data-theme="…" (<html> for the active theme, or a preview card) gets
+   that palette. */
+@theme inline {
+  --color-term-bg: var(--term-bg);
+  --color-term-panel: var(--term-panel);
+  --color-term-border: var(--term-border);
+  --color-term-fg: var(--term-fg);
+  --color-term-dim: var(--term-dim);
+  --color-term-faint: var(--term-faint);
+  --color-term-green: var(--term-green);
+  --color-term-cyan: var(--term-cyan);
+  --color-term-amber: var(--term-amber);
+  --color-term-red: var(--term-red);
+  --color-term-violet: var(--term-violet);
+}
+
+/* Palettes. Ids must match BanterWeb.Theme.themes/0. Accents map to
+   roles: green = prompt/success, cyan = links/tools, amber = code,
+   red = errors, violet = activity. */
+:root,
+[data-theme="banter"] {
+  color-scheme: dark;
+  --term-bg: oklch(0.16 0.008 260);
+  --term-panel: oklch(0.19 0.01 260);
+  --term-border: oklch(0.27 0.012 260);
+  --term-fg: oklch(0.87 0.015 250);
+  --term-dim: oklch(0.6 0.02 250);
+  --term-faint: oklch(0.45 0.02 250);
+  --term-green: oklch(0.8 0.17 155);
+  --term-cyan: oklch(0.82 0.12 210);
+  --term-amber: oklch(0.82 0.14 85);
+  --term-red: oklch(0.7 0.18 25);
+  --term-violet: oklch(0.72 0.16 300);
+}
+
+[data-theme^="gruvbox-dark"] {
+  color-scheme: dark;
+  --term-fg: #ebdbb2;
+  --term-dim: #a89984;
+  --term-faint: #7c6f64;
+  --term-green: #b8bb26;
+  --term-cyan: #83a598;
+  --term-amber: #fabd2f;
+  --term-red: #fb4934;
+  --term-violet: #d3869b;
+}
+[data-theme="gruvbox-dark-hard"] { --term-bg: #1d2021; --term-panel: #282828; --term-border: #3c3836; }
+[data-theme="gruvbox-dark"] { --term-bg: #282828; --term-panel: #32302f; --term-border: #504945; }
+[data-theme="gruvbox-dark-soft"] {
+  --term-bg: #32302f;
+  --term-panel: #3c3836;
+  --term-border: #665c54;
+  --term-dim: #bdae93;
+  --term-faint: #928374;
+}
+
+[data-theme^="gruvbox-light"] {
+  color-scheme: light;
+  --term-fg: #3c3836;
+  --term-dim: #7c6f64;
+  --term-faint: #a89984;
+  --term-green: #79740e;
+  --term-cyan: #076678;
+  --term-amber: #b57614;
+  --term-red: #9d0006;
+  --term-violet: #8f3f71;
+}
+[data-theme="gruvbox-light-hard"] { --term-bg: #f9f5d7; --term-panel: #f2e5bc; --term-border: #d5c4a1; }
+[data-theme="gruvbox-light"] { --term-bg: #fbf1c7; --term-panel: #f2e5bc; --term-border: #d5c4a1; }
+[data-theme="gruvbox-light-soft"] {
+  --term-bg: #f2e5bc;
+  --term-panel: #ebdbb2;
+  --term-border: #bdae93;
+  --term-faint: #928374;
+}
+
+[data-theme="one-dark"] {
+  color-scheme: dark;
+  --term-bg: #282c34;
+  --term-panel: #21252b;
+  --term-border: #3e4451;
+  --term-fg: #abb2bf;
+  --term-dim: #828997;
+  --term-faint: #5c6370;
+  --term-green: #98c379;
+  --term-cyan: #56b6c2;
+  --term-amber: #e5c07b;
+  --term-red: #e06c75;
+  --term-violet: #c678dd;
+}
+[data-theme="one-light"] {
+  color-scheme: light;
+  --term-bg: #fafafa;
+  --term-panel: #f0f0f1;
+  --term-border: #dbdbdc;
+  --term-fg: #383a42;
+  --term-dim: #696c77;
+  --term-faint: #a0a1a7;
+  --term-green: #50a14f;
+  --term-cyan: #0184bc;
+  --term-amber: #c18401;
+  --term-red: #e45649;
+  --term-violet: #a626a4;
+}
+
+[data-theme^="solarized"] {
+  --term-green: #859900;
+  --term-cyan: #2aa198;
+  --term-amber: #b58900;
+  --term-red: #dc322f;
+  --term-violet: #6c71c4;
+}
+[data-theme="solarized-dark"] {
+  color-scheme: dark;
+  --term-bg: #002b36;
+  --term-panel: #073642;
+  --term-border: #1a4a55;
+  --term-fg: #93a1a1;
+  --term-dim: #839496;
+  --term-faint: #586e75;
+}
+[data-theme="solarized-light"] {
+  color-scheme: light;
+  --term-bg: #fdf6e3;
+  --term-panel: #eee8d5;
+  --term-border: #ddd6c1;
+  --term-fg: #586e75;
+  --term-dim: #657b83;
+  --term-faint: #93a1a1;
+}
+
+[data-theme^="material"] {
+  color-scheme: dark;
+  --term-green: #c3e88d;
+  --term-cyan: #89ddff;
+  --term-amber: #ffcb6b;
+  --term-red: #f07178;
+  --term-violet: #c792ea;
+}
+[data-theme="material"] {
+  --term-bg: #263238;
+  --term-panel: #1e272c;
+  --term-border: #37474f;
+  --term-fg: #eeffff;
+  --term-dim: #b0bec5;
+  --term-faint: #546e7a;
+}
+[data-theme="material-darker"] {
+  --term-bg: #212121;
+  --term-panel: #1a1a1a;
+  --term-border: #404040;
+  --term-fg: #eeffff;
+  --term-dim: #b0bec5;
+  --term-faint: #616161;
+}
+[data-theme="material-ocean"] {
+  --term-bg: #0f111a;
+  --term-panel: #090b10;
+  --term-border: #1f2233;
+  --term-fg: #a6accd;
+  --term-dim: #717cb4;
+  --term-faint: #464b5d;
+}
+[data-theme="material-palenight"] {
+  --term-bg: #292d3e;
+  --term-panel: #202331;
+  --term-border: #3a3f58;
+  --term-fg: #a6accd;
+  --term-dim: #8e95b8;
+  --term-faint: #676e95;
+}
+[data-theme="material-lighter"] {
+  color-scheme: light;
+  --term-bg: #fafafa;
+  --term-panel: #eeeeee;
+  --term-border: #d3e1e8;
+  --term-fg: #546e7a;
+  --term-dim: #7e939e;
+  --term-faint: #a5b6be;
+  --term-green: #91b859;
+  --term-cyan: #39adb5;
+  --term-amber: #f6a434;
+  --term-red: #e53935;
+  --term-violet: #7c4dff;
 }
 
 /* Add variants based on LiveView classes */
@@ -53,7 +226,7 @@
 
 /* Rendered markdown (assistant messages) */
 .markdown {
-  color: var(--color-term-fg);
+  color: var(--term-fg);
   overflow-wrap: break-word;
 }
 .markdown > :first-child { margin-top: 0; }
@@ -74,27 +247,27 @@
 .markdown ul { list-style: disc; }
 .markdown ol { list-style: decimal; }
 .markdown li { margin: 0.125em 0; }
-.markdown li::marker { color: var(--color-term-faint); }
+.markdown li::marker { color: var(--term-faint); }
 .markdown li > ul, .markdown li > ol { margin: 0.125em 0; }
 .markdown a {
-  color: var(--color-term-cyan);
+  color: var(--term-cyan);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .markdown a:hover { filter: brightness(1.2); }
 .markdown strong { font-weight: 700; }
 .markdown code {
-  background: var(--color-term-panel);
-  border: 1px solid var(--color-term-border);
+  background: var(--term-panel);
+  border: 1px solid var(--term-border);
   border-radius: 0.25rem;
   padding: 0.05em 0.3em;
   font-size: 0.9em;
-  color: var(--color-term-amber);
+  color: var(--term-amber);
 }
 .markdown pre {
   position: relative;
-  background: var(--color-term-panel);
-  border: 1px solid var(--color-term-border);
+  background: var(--term-panel);
+  border: 1px solid var(--term-border);
   border-radius: 0.375rem;
   padding: 0.625rem 0.75rem;
   overflow-x: auto;
@@ -104,7 +277,7 @@
   background: transparent;
   border: 0;
   padding: 0;
-  color: var(--color-term-fg);
+  color: var(--term-fg);
   font-size: 0.875em;
 }
 .markdown pre[lang]::before {
@@ -112,13 +285,13 @@
   position: absolute;
   top: 0.25rem;
   right: 0.5rem;
-  color: var(--color-term-faint);
+  color: var(--term-faint);
   font-size: 0.7rem;
 }
 .markdown blockquote {
-  border-left: 2px solid var(--color-term-border);
+  border-left: 2px solid var(--term-border);
   padding-left: 0.75em;
-  color: var(--color-term-dim);
+  color: var(--term-dim);
   margin: 0.5em 0;
 }
 .markdown table {
@@ -127,17 +300,17 @@
   font-size: 0.9em;
 }
 .markdown th, .markdown td {
-  border: 1px solid var(--color-term-border);
+  border: 1px solid var(--term-border);
   padding: 0.25em 0.625em;
   text-align: left;
 }
 .markdown th {
-  background: var(--color-term-panel);
-  color: var(--color-term-dim);
+  background: var(--term-panel);
+  color: var(--term-dim);
   font-weight: 600;
 }
-.markdown hr { border-color: var(--color-term-border); margin: 0.75em 0; }
+.markdown hr { border-color: var(--term-border); margin: 0.75em 0; }
 .markdown input[type="checkbox"] {
-  accent-color: var(--color-term-green);
+  accent-color: var(--term-green);
   margin-right: 0.25em;
 }
