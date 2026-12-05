@@ -22,6 +22,11 @@ defmodule Banter.LLM.Mock do
       OpenAI-shaped tool call (`args` is JSON-encoded)
     * `{:error, reason}` - returns `{:error, reason}`
 
+  `{:text, text, opts}` and `{:tool_call, name, args, opts}` accept
+  `reasoning: "..."` (streamed as `{:llm_reasoning_delta, chunk}` before
+  any text, and returned as the message's `"reasoning"`) and
+  `reasoning_details: [...]` (returned as `"reasoning_details"`).
+
   Use `calls/0` to inspect the messages and options the mock received.
   """
 
@@ -52,26 +57,61 @@ defmodule Banter.LLM.Mock do
         {:error, "Banter.LLM.Mock: no scripted response"}
 
       {:text, text} ->
-        stream_text(text, Keyword.get(opts, :stream_to))
+        respond_text(text, [], opts)
 
-        {:ok, %{"role" => "assistant", "content" => text, "tool_calls" => nil},
-         %{
-           prompt_tokens: 10,
-           completion_tokens: String.length(text) |> div(4),
-           total_tokens: (10 + String.length(text)) |> div(4)
-         }}
+      {:text, text, response_opts} ->
+        respond_text(text, response_opts, opts)
 
       {:tool_call, name, args} ->
-        {:ok,
-         %{
-           "role" => "assistant",
-           "content" => nil,
-           "tool_calls" => [build_tool_call(name, args)]
-         }, %{prompt_tokens: 10, completion_tokens: 5, total_tokens: 15}}
+        respond_tool_call(name, args, [], opts)
+
+      {:tool_call, name, args, response_opts} ->
+        respond_tool_call(name, args, response_opts, opts)
 
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  defp respond_text(text, response_opts, opts) do
+    stream_to = Keyword.get(opts, :stream_to)
+    stream(Keyword.get(response_opts, :reasoning), :llm_reasoning_delta, stream_to)
+    stream(text, :llm_text_delta, stream_to)
+
+    message =
+      %{"role" => "assistant", "content" => text, "tool_calls" => nil}
+      |> put_reasoning(response_opts)
+
+    {:ok, message,
+     %{
+       prompt_tokens: 10,
+       completion_tokens: String.length(text) |> div(4),
+       total_tokens: (10 + String.length(text)) |> div(4)
+     }}
+  end
+
+  defp respond_tool_call(name, args, response_opts, opts) do
+    stream(Keyword.get(response_opts, :reasoning), :llm_reasoning_delta, opts[:stream_to])
+
+    message =
+      %{
+        "role" => "assistant",
+        "content" => nil,
+        "tool_calls" => [build_tool_call(name, args)]
+      }
+      |> put_reasoning(response_opts)
+
+    {:ok, message, %{prompt_tokens: 10, completion_tokens: 5, total_tokens: 15}}
+  end
+
+  defp put_reasoning(message, response_opts) do
+    Enum.reduce([reasoning: "reasoning", reasoning_details: "reasoning_details"], message, fn
+      {key, field}, message ->
+        case Keyword.get(response_opts, key) do
+          nil -> message
+          value -> Map.put(message, field, value)
+        end
+    end)
   end
 
   defp record_call(messages, opts) do
@@ -93,14 +133,15 @@ defmodule Banter.LLM.Mock do
     end)
   end
 
-  defp stream_text(_text, nil), do: :ok
+  defp stream(nil, _tag, _pid), do: :ok
+  defp stream(_text, _tag, nil), do: :ok
 
-  defp stream_text(text, pid) do
+  defp stream(text, tag, pid) do
     text
     |> String.graphemes()
     |> Enum.chunk_every(4)
     |> Enum.map(&Enum.join/1)
-    |> Enum.each(fn chunk -> send(pid, {:llm_text_delta, chunk}) end)
+    |> Enum.each(fn chunk -> send(pid, {tag, chunk}) end)
   end
 
   defp build_tool_call(name, args) do

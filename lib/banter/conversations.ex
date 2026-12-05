@@ -131,15 +131,45 @@ defmodule Banter.Conversations do
   @doc """
   Converts a list of persisted messages into the OpenAI chat completions
   request shape.
+
+  Reasoning is replayed only for assistant messages that made tool calls
+  in the current turn (after the last user message), so a reasoning model
+  keeps its train of thought across the tool loop without the payload
+  growing with every past turn. OpenRouter's `reasoning_details` are sent
+  back verbatim; otherwise the reasoning text goes in `reasoning_content`,
+  the field llama.cpp, vLLM and DeepSeek-style servers read.
   """
   def messages_for_api(messages) do
-    Enum.map(messages, &message_for_api/1)
+    turn_start =
+      case Enum.find_index(Enum.reverse(messages), &(&1.role == "user")) do
+        nil -> 0
+        from_end -> length(messages) - 1 - from_end
+      end
+
+    messages
+    |> Enum.with_index()
+    |> Enum.map(fn {message, index} -> message_for_api(message, index > turn_start) end)
   end
 
-  defp message_for_api(%Message{} = message) do
-    %{"role" => message.role, "content" => message.content}
-    |> maybe_put("tool_calls", message.tool_calls)
-    |> maybe_put("tool_call_id", message.tool_call_id)
+  defp message_for_api(%Message{} = message, current_turn?) do
+    api_message =
+      %{"role" => message.role, "content" => message.content}
+      |> maybe_put("tool_calls", message.tool_calls)
+      |> maybe_put("tool_call_id", message.tool_call_id)
+
+    if current_turn? and message.role == "assistant" and message.tool_calls not in [nil, []] do
+      put_reasoning_for_api(api_message, message)
+    else
+      api_message
+    end
+  end
+
+  defp put_reasoning_for_api(api_message, %Message{reasoning_details: [_ | _] = details}) do
+    Map.put(api_message, "reasoning_details", details)
+  end
+
+  defp put_reasoning_for_api(api_message, %Message{reasoning: reasoning}) do
+    maybe_put(api_message, "reasoning_content", reasoning)
   end
 
   defp maybe_put(map, _key, nil), do: map

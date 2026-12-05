@@ -94,7 +94,16 @@ defmodule Banter.LLM.OpenAI do
   ## Streaming accumulation
 
   defp initial_state do
-    %{buffer: "", raw: "", content: "", tool_calls: %{}, usage: nil, error: nil}
+    %{
+      buffer: "",
+      raw: "",
+      content: "",
+      reasoning: "",
+      reasoning_details: %{},
+      tool_calls: %{},
+      usage: nil,
+      error: nil
+    }
   end
 
   defp process_chunk(acc, stream_to, chunk) do
@@ -169,6 +178,8 @@ defmodule Banter.LLM.OpenAI do
   end
 
   defp handle_delta(acc, stream_to, delta) do
+    handle_reasoning(acc, stream_to, delta)
+
     case delta["content"] do
       text when is_binary(text) and text != "" ->
         Agent.update(acc, &%{&1 | content: &1.content <> text})
@@ -185,6 +196,67 @@ defmodule Banter.LLM.OpenAI do
       _ ->
         :ok
     end
+  end
+
+  # Reasoning models stream their thinking separately from `content`:
+  # OpenRouter uses `reasoning` (plus structured `reasoning_details`),
+  # while llama.cpp, vLLM and DeepSeek-style servers use
+  # `reasoning_content`. OpenRouter may send only `reasoning_details`, so
+  # fall back to their text for display.
+  defp handle_reasoning(acc, stream_to, delta) do
+    details = delta["reasoning_details"]
+
+    text =
+      case {delta["reasoning"], delta["reasoning_content"]} do
+        {text, _} when is_binary(text) and text != "" -> text
+        {_, text} when is_binary(text) and text != "" -> text
+        _ -> reasoning_details_text(details)
+      end
+
+    if text != "" do
+      Agent.update(acc, &%{&1 | reasoning: &1.reasoning <> text})
+      if stream_to, do: send(stream_to, {:llm_reasoning_delta, text})
+    end
+
+    if is_list(details) and details != [] do
+      Agent.update(acc, &merge_reasoning_details(&1, details))
+    end
+  end
+
+  defp reasoning_details_text(details) when is_list(details) do
+    Enum.map_join(details, fn
+      %{"text" => text} when is_binary(text) -> text
+      %{"summary" => summary} when is_binary(summary) -> summary
+      _ -> ""
+    end)
+  end
+
+  defp reasoning_details_text(_details), do: ""
+
+  # Streamed reasoning detail blocks are keyed by `index`: string payloads
+  # (`text`, `summary`, `data`) are concatenated, anything else (`type`,
+  # `format`, `id`, `signature`) takes the latest non-nil value.
+  @concatenated_detail_keys ~w(text summary data)
+
+  defp merge_reasoning_details(state, deltas) do
+    Enum.reduce(deltas, state, fn delta, state when is_map(delta) ->
+      index = delta["index"] || 0
+      existing = Map.get(state.reasoning_details, index, %{})
+
+      merged =
+        Enum.reduce(delta, existing, fn
+          {_key, nil}, block ->
+            block
+
+          {key, value}, block when key in @concatenated_detail_keys and is_binary(value) ->
+            Map.update(block, key, value, &(&1 <> value))
+
+          {key, value}, block ->
+            Map.put(block, key, value)
+        end)
+
+      put_in(state, [:reasoning_details, index], merged)
+    end)
   end
 
   defp merge_tool_calls(state, deltas) do
@@ -212,11 +284,15 @@ defmodule Banter.LLM.OpenAI do
     end)
   end
 
-  defp build_message(%{content: content, tool_calls: tool_calls}) do
-    message = %{
-      "role" => "assistant",
-      "content" => if(content == "", do: nil, else: content)
-    }
+  defp build_message(state) do
+    %{content: content, tool_calls: tool_calls} = state
+
+    message =
+      %{
+        "role" => "assistant",
+        "content" => if(content == "", do: nil, else: content)
+      }
+      |> put_reasoning(state)
 
     case tool_calls do
       calls when map_size(calls) == 0 ->
@@ -230,9 +306,25 @@ defmodule Banter.LLM.OpenAI do
     end
   end
 
+  # Reasoning keys are only present when the model produced reasoning, so
+  # replies from non-reasoning models keep the plain chat-completions shape.
+  defp put_reasoning(message, %{reasoning: reasoning, reasoning_details: details}) do
+    message =
+      if reasoning == "", do: message, else: Map.put(message, "reasoning", reasoning)
+
+    if map_size(details) == 0 do
+      message
+    else
+      ordered =
+        details |> Enum.sort_by(fn {index, _} -> index end) |> Enum.map(fn {_, v} -> v end)
+
+      Map.put(message, "reasoning_details", ordered)
+    end
+  end
+
   defp build_result(state) do
-    %{content: content, tool_calls: tool_calls, usage: usage} = state
-    message = build_message(%{content: content, tool_calls: tool_calls})
+    %{usage: usage} = state
+    message = build_message(state)
     usage_map = usage || %{prompt_tokens: 0, completion_tokens: 0, total_tokens: 0}
     {message, usage_map}
   end

@@ -216,6 +216,47 @@ defmodule BanterWeb.ChatLiveTest do
       assert has_element?(view, "#assistant-draft", "partial reply…")
     end
 
+    test "streams reasoning live, then collapses it once the reply starts", %{
+      conn: conn,
+      conversation: conversation
+    } do
+      {:ok, view, _html} = live(conn, ~p"/c/#{conversation.id}")
+
+      send(view.pid, {:run_started, conversation.id})
+      send(view.pid, {:llm_reasoning_delta, "weighing options\nstill "})
+      send(view.pid, {:llm_reasoning_delta, "thinking"})
+
+      assert has_element?(view, "#reasoning-draft", "weighing options")
+      assert has_element?(view, "#reasoning-draft", "still thinking")
+      refute has_element?(view, "#run-status")
+
+      send(view.pid, {:llm_delta, "the answer"})
+
+      refute has_element?(view, "#reasoning-draft")
+      assert has_element?(view, "details#assistant-draft-reasoning", "still thinking")
+      assert has_element?(view, "#assistant-draft", "the answer")
+    end
+
+    test "renders saved reasoning as a collapsed block", %{
+      conn: conn,
+      conversation: conversation
+    } do
+      {:ok, message} =
+        Conversations.create_message(conversation, %{
+          role: "assistant",
+          content: "answer",
+          reasoning: "my private reasoning"
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/c/#{conversation.id}")
+
+      assert has_element?(
+               view,
+               "details#messages-#{message.id}-reasoning:not([open])",
+               "my private reasoning"
+             )
+    end
+
     test "renders completed draft lines as markdown, tail stays plain", %{
       conn: conn,
       conversation: conversation

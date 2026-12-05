@@ -12,6 +12,8 @@ defmodule Banter.Conversations.Runner do
 
     * `{:run_started, conversation_id}`
     * `{:llm_delta, text}` - a streamed fragment of the assistant reply
+    * `{:llm_reasoning_delta, text}` - a streamed fragment of the model's
+      reasoning (reasoning models only)
     * `{:message_appended, message}` - a newly persisted message
     * `{:tool_call_started, tool_call}` - about to execute a tool call
     * `{:tool_call_finished, tool_call_id, name, status}` - `status` is `:ok` or `:error`
@@ -181,7 +183,9 @@ defmodule Banter.Conversations.Runner do
     Conversations.create_message(conversation, %{
       role: "assistant",
       content: response["content"],
-      tool_calls: response["tool_calls"]
+      tool_calls: response["tool_calls"],
+      reasoning: response["reasoning"],
+      reasoning_details: response["reasoning_details"]
     })
   end
 
@@ -235,7 +239,9 @@ defmodule Banter.Conversations.Runner do
       "Use the update_conversation_title tool to give the conversation a " <>
       "short, descriptive title once you understand the user's intent, and " <>
       "again if the topic changes. Keep titles under 8 words and do not call " <>
-      "the tool more than necessary."
+      "the tool more than necessary. When you set a title, call the tool " <>
+      "before writing your answer. After a tool result, continue from where " <>
+      "you left off: never repeat an answer you have already given."
   end
 
   # Spawns a process that forwards streamed LLM deltas to PubSub, then
@@ -264,6 +270,10 @@ defmodule Banter.Conversations.Runner do
 
       {:llm_text_delta, chunk} ->
         broadcast(conversation_id, {:llm_delta, chunk})
+        forward_loop(conversation_id)
+
+      {:llm_reasoning_delta, chunk} ->
+        broadcast(conversation_id, {:llm_reasoning_delta, chunk})
         forward_loop(conversation_id)
     end
   end

@@ -23,6 +23,9 @@ defmodule BanterWeb.ChatLive do
         draft_stable: "",
         draft_html: "",
         draft_tail: "",
+        reasoning_draft: nil,
+        reasoning_stable: "",
+        reasoning_tail: "",
         running: false,
         status: nil,
         tools: visible_tools(user),
@@ -162,6 +165,20 @@ defmodule BanterWeb.ChatLive do
       else
         socket
       end
+
+    {:noreply, socket}
+  end
+
+  def handle_info({:llm_reasoning_delta, chunk}, socket) do
+    reasoning = (socket.assigns.reasoning_draft || "") <> chunk
+    {stable, tail} = split_draft(reasoning)
+
+    socket = assign(socket, reasoning_draft: reasoning, reasoning_tail: tail, status: nil)
+
+    socket =
+      if stable != socket.assigns.reasoning_stable,
+        do: assign(socket, :reasoning_stable, stable),
+        else: socket
 
     {:noreply, socket}
   end
@@ -313,7 +330,15 @@ defmodule BanterWeb.ChatLive do
   end
 
   defp clear_draft(socket) do
-    assign(socket, draft: nil, draft_stable: "", draft_html: "", draft_tail: "")
+    assign(socket,
+      draft: nil,
+      draft_stable: "",
+      draft_html: "",
+      draft_tail: "",
+      reasoning_draft: nil,
+      reasoning_stable: "",
+      reasoning_tail: ""
+    )
   end
 
   defp maybe_unsubscribe(socket, %Conversation{} = conversation) do

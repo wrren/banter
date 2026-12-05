@@ -103,6 +103,86 @@ defmodule Banter.LLM.OpenAITest do
     assert second["id"] == "call_b"
   end
 
+  test "streams reasoning_content separately from the reply" do
+    stub_stream(fn conn, _request ->
+      conn
+      |> Plug.Conn.put_resp_content_type("text/event-stream")
+      |> Plug.Conn.send_resp(
+        200,
+        sse([
+          ~s({"choices":[{"delta":{"role":"assistant","content":null,"reasoning_content":"Let me "}}]}),
+          ~s({"choices":[{"delta":{"content":null,"reasoning_content":"think."}}]}),
+          ~s({"choices":[{"delta":{"content":"Answer"}}]})
+        ])
+      )
+    end)
+
+    assert {:ok, message, _usage} = OpenAI.chat([], stream_to: self())
+
+    assert message == %{
+             "role" => "assistant",
+             "content" => "Answer",
+             "tool_calls" => nil,
+             "reasoning" => "Let me think."
+           }
+
+    assert_received {:llm_reasoning_delta, "Let me "}
+    assert_received {:llm_reasoning_delta, "think."}
+    assert_received {:llm_text_delta, "Answer"}
+    refute_received {:llm_text_delta, "Let me "}
+  end
+
+  test "accumulates OpenRouter reasoning and reasoning_details without doubling" do
+    stub_stream(fn conn, _request ->
+      conn
+      |> Plug.Conn.put_resp_content_type("text/event-stream")
+      |> Plug.Conn.send_resp(
+        200,
+        sse([
+          ~s({"choices":[{"delta":{"reasoning":"Hmm, ","reasoning_details":[{"type":"reasoning.text","text":"Hmm, ","format":"anthropic-claude-v1","index":0}]}}]}),
+          ~s({"choices":[{"delta":{"reasoning":"ok.","reasoning_details":[{"type":"reasoning.text","text":"ok.","index":0}]}}]}),
+          ~s({"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","signature":"sig","index":0}]}}]}),
+          ~s({"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.encrypted","data":"abc","index":1}]}}]}),
+          ~s({"choices":[{"delta":{"content":"Done"}}]})
+        ])
+      )
+    end)
+
+    assert {:ok, message, _usage} = OpenAI.chat([], stream_to: self())
+
+    assert message["content"] == "Done"
+    assert message["reasoning"] == "Hmm, ok."
+
+    assert message["reasoning_details"] == [
+             %{
+               "type" => "reasoning.text",
+               "text" => "Hmm, ok.",
+               "format" => "anthropic-claude-v1",
+               "signature" => "sig",
+               "index" => 0
+             },
+             %{"type" => "reasoning.encrypted", "data" => "abc", "index" => 1}
+           ]
+  end
+
+  test "falls back to reasoning_details text when no reasoning string is sent" do
+    stub_stream(fn conn, _request ->
+      conn
+      |> Plug.Conn.put_resp_content_type("text/event-stream")
+      |> Plug.Conn.send_resp(
+        200,
+        sse([
+          ~s({"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.summary","summary":"Summary.","index":0}]}}]}),
+          ~s({"choices":[{"delta":{"content":"Hi"}}]})
+        ])
+      )
+    end)
+
+    assert {:ok, message, _usage} = OpenAI.chat([], stream_to: self())
+    assert message["reasoning"] == "Summary."
+    assert_received {:llm_reasoning_delta, "Summary."}
+  end
+
   test "returns a useful error on HTTP failure" do
     stub_stream(fn conn, _request ->
       conn

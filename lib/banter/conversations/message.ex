@@ -12,6 +12,11 @@ defmodule Banter.Conversations.Message do
       e.g. `%{"id" => "call_1", "type" => "function", "function" => %{"name" => "web_search", "arguments" => "{...}"}}`
     * `tool_call_id` - for `role: "tool"` messages, the id of the tool call
       being answered
+    * `reasoning` - for assistant messages from reasoning models, the
+      model's reasoning text (shown in the UI, collapsed)
+    * `reasoning_details` - OpenRouter's structured reasoning blocks
+      (possibly encrypted), replayed verbatim so the model keeps its
+      reasoning across tool calls
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -23,6 +28,8 @@ defmodule Banter.Conversations.Message do
     field :content, :string
     field :tool_calls, {:array, :map}
     field :tool_call_id, :string
+    field :reasoning, :string
+    field :reasoning_details, {:array, :map}
     field :is_compacted, :boolean, default: false
 
     belongs_to :conversation, Banter.Conversations.Conversation
@@ -36,7 +43,15 @@ defmodule Banter.Conversations.Message do
   @doc false
   def changeset(message, attrs) do
     message
-    |> cast(attrs, [:role, :content, :tool_calls, :tool_call_id, :is_compacted])
+    |> cast(attrs, [
+      :role,
+      :content,
+      :tool_calls,
+      :tool_call_id,
+      :reasoning,
+      :reasoning_details,
+      :is_compacted
+    ])
     |> validate_required([:role])
     |> validate_inclusion(:role, @roles)
     |> validate_content_or_tool_calls()

@@ -197,5 +197,50 @@ defmodule Banter.ConversationsTest do
                |> Conversations.list_messages()
                |> Conversations.messages_for_api()
     end
+
+    test "messages_for_api/1 replays reasoning only for current-turn tool calls", %{
+      user: user
+    } do
+      conversation = conversation_fixture(user)
+      tool_call = fn id -> [%{"id" => id, "type" => "function", "function" => %{}}] end
+
+      create = fn attrs ->
+        {:ok, message} = Conversations.create_message(conversation, attrs)
+        message
+      end
+
+      create.(%{role: "user", content: "first"})
+      create.(%{role: "assistant", tool_calls: tool_call.("old"), reasoning: "old thoughts"})
+      create.(%{role: "tool", tool_call_id: "old", content: "r"})
+      create.(%{role: "assistant", content: "first answer", reasoning: "final thoughts"})
+      create.(%{role: "user", content: "second"})
+
+      details = [%{"type" => "reasoning.encrypted", "data" => "abc", "index" => 0}]
+
+      create.(%{
+        role: "assistant",
+        tool_calls: tool_call.("a"),
+        reasoning: "plan a",
+        reasoning_details: details
+      })
+
+      create.(%{role: "tool", tool_call_id: "a", content: "r"})
+      create.(%{role: "assistant", tool_calls: tool_call.("b"), reasoning: "plan b"})
+      create.(%{role: "tool", tool_call_id: "b", content: "r"})
+
+      [_, old_call, _, old_answer, _, call_a, _, call_b, _] =
+        conversation |> Conversations.list_messages() |> Conversations.messages_for_api()
+
+      # previous turns never carry reasoning
+      refute Map.has_key?(old_call, "reasoning_content")
+      refute Map.has_key?(old_answer, "reasoning_content")
+
+      # OpenRouter details are replayed verbatim; plain text falls back to
+      # reasoning_content
+      assert call_a["reasoning_details"] == details
+      refute Map.has_key?(call_a, "reasoning_content")
+      assert call_b["reasoning_content"] == "plan b"
+      refute Map.has_key?(call_b, "reasoning")
+    end
   end
 end

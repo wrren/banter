@@ -114,6 +114,38 @@ defmodule Banter.Conversations.RunnerTest do
            ] = second_call.messages
   end
 
+  test "reasoning is streamed, persisted, and replayed across the tool loop", %{
+    conversation: conversation
+  } do
+    MockTool.set_result({:ok, "mock search results"})
+
+    MockLLM.set_script([
+      {:tool_call, "mock_tool", %{"input" => "elixir"}, reasoning: "I should search."},
+      {:text, "Elixir is great.", reasoning: "The results say so."}
+    ])
+
+    assert :ok = Runner.run(conversation.id)
+
+    assert_received {:llm_reasoning_delta, "I sh"}
+    assert_received {:llm_reasoning_delta, "The "}
+
+    assert [
+             _user,
+             %{role: "assistant", reasoning: "I should search."},
+             %{role: "tool"},
+             %{role: "assistant", content: "Elixir is great.", reasoning: "The results say so."}
+           ] = Conversations.list_messages(conversation)
+
+    assert [_, second_call] = MockLLM.calls()
+
+    assert [
+             %{"role" => "system"},
+             %{"role" => "user"},
+             %{"role" => "assistant", "reasoning_content" => "I should search."},
+             %{"role" => "tool"}
+           ] = second_call.messages
+  end
+
   test "tool errors are fed back to the LLM as tool results", %{conversation: conversation} do
     MockTool.set_result({:error, "something broke"})
 

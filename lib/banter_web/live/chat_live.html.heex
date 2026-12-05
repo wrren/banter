@@ -234,9 +234,11 @@
             />
           </div>
           <.assistant_draft
-            :if={@running && @draft not in [nil, ""]}
+            :if={@running && (@draft not in [nil, ""] or @reasoning_draft not in [nil, ""])}
             html={@draft_html}
             tail={@draft_tail}
+            reasoning_stable={@reasoning_stable}
+            reasoning_tail={@reasoning_tail}
           />
           <.run_status :if={@running && @status} status={@status} />
         </div>
