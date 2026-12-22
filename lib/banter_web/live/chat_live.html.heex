@@ -324,6 +324,19 @@
             this.el.form.requestSubmit()
           }
         })
+        this.wasDisabled = this.el.disabled
+      },
+      // The input is disabled during a run, which makes the browser drop its
+      // focus. Restore it afterwards, unless the user has moved on to another
+      // control or is selecting text (focusing would clear the selection).
+      updated() {
+        const reenabled = this.wasDisabled && !this.el.disabled
+        this.wasDisabled = this.el.disabled
+        if (!reenabled) return
+
+        const active = document.activeElement
+        const idle = !active || active === document.body || active === this.el
+        if (idle && window.getSelection().isCollapsed) this.el.focus()
       }
     }
   </script>
