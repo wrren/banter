@@ -314,3 +314,10 @@
   accent-color: var(--term-green);
   margin-right: 0.25em;
 }
+
+/* Cuts the context meter into terminal-style cells. */
+.context-meter-track {
+  --cells: repeating-linear-gradient(to right, #000 0 0.35em, transparent 0.35em 0.45em);
+  -webkit-mask-image: var(--cells);
+  mask-image: var(--cells);
+}

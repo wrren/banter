@@ -194,27 +194,85 @@ defmodule Banter.Conversations do
     |> Repo.insert()
   end
 
+  @default_compaction_threshold 0.8
+
   @doc """
-  Gets total token usage for a conversation, excluding compacted messages.
+  Describes how full the conversation's context window is.
+
+    * `:tokens` - the size of the context as of the newest message
+    * `:limit` - the model's context limit, `nil` when unknown (models from
+      the global config have none)
+    * `:threshold` - the fraction of `:limit` at which compaction runs
+
+  Every request resends the whole history, so the usage reported for the
+  latest reply already covers everything before it; summing usage across
+  messages would count old messages many times over. Messages newer than
+  that report are estimated, as is the whole context when there is no
+  report or a compaction has since made it stale.
   """
-  def total_active_usage(%Conversation{} = conversation) do
-    result =
-      Repo.one!(
-        from u in MessageUsage,
-          join: m in assoc(u, :message),
-          where: m.conversation_id == ^conversation.id and m.is_compacted == false,
-          select: %{
-            prompt_tokens: sum(u.prompt_tokens),
-            completion_tokens: sum(u.completion_tokens),
-            total_tokens: sum(u.total_tokens)
-          }
-      )
+  def context_usage(%Conversation{} = conversation) do
+    model = get_conversation_model(conversation)
 
     %{
-      prompt_tokens: result.prompt_tokens || 0,
-      completion_tokens: result.completion_tokens || 0,
-      total_tokens: result.total_tokens || 0
+      tokens: context_tokens(conversation),
+      limit: model && model.context_limit,
+      threshold: compaction_threshold(model)
     }
+  end
+
+  @doc """
+  Roughly estimates the tokens in `bytes` of text (about 4 bytes each).
+  """
+  def estimate_tokens(bytes) when is_integer(bytes), do: div(bytes + 3, 4)
+
+  defp compaction_threshold(%{compaction_threshold: %Decimal{} = threshold}),
+    do: Decimal.to_float(threshold)
+
+  defp compaction_threshold(_model), do: @default_compaction_threshold
+
+  defp context_tokens(conversation) do
+    summaries = list_compaction_summaries(conversation)
+
+    case latest_reported_usage(conversation, List.last(summaries)) do
+      nil ->
+        summary_bytes = summaries |> Enum.map(&byte_size(&1.summary_content)) |> Enum.sum()
+        estimate_tokens(summary_bytes + message_bytes(conversation, 0))
+
+      usage ->
+        usage.total_tokens + estimate_tokens(message_bytes(conversation, usage.message_id))
+    end
+  end
+
+  # Providers that don't report usage are stored as zeros.
+  defp latest_reported_usage(conversation, latest_summary) do
+    query =
+      from u in MessageUsage,
+        join: m in assoc(u, :message),
+        where: m.conversation_id == ^conversation.id and m.is_compacted == false,
+        where: u.total_tokens > 0,
+        order_by: [desc: u.message_id],
+        limit: 1
+
+    query =
+      if latest_summary,
+        do: where(query, [u], u.inserted_at > ^latest_summary.inserted_at),
+        else: query
+
+    Repo.one(query)
+  end
+
+  defp message_bytes(conversation, after_id) do
+    from(m in Message,
+      where: m.conversation_id == ^conversation.id and m.is_compacted == false,
+      where: m.id > ^after_id,
+      select: {m.content, m.tool_calls}
+    )
+    |> Repo.all()
+    |> Enum.map(fn {content, tool_calls} ->
+      byte_size(content || "") +
+        if(tool_calls in [nil, []], do: 0, else: byte_size(Jason.encode!(tool_calls)))
+    end)
+    |> Enum.sum()
   end
 
   @doc """
@@ -283,13 +341,9 @@ defmodule Banter.Conversations do
   Checks if compaction is needed based on current usage and model context limit.
   """
   def compaction_needed?(%Conversation{} = conversation) do
-    with %{context_limit: context_limit, compaction_threshold: threshold} <-
-           get_conversation_model(conversation),
-         usage <- total_active_usage(conversation),
-         threshold_tokens <- floor(context_limit * Decimal.to_float(threshold)) do
-      usage.total_tokens >= threshold_tokens
-    else
-      _ -> false
+    case context_usage(conversation) do
+      %{limit: nil} -> false
+      %{tokens: tokens, limit: limit, threshold: threshold} -> tokens >= floor(limit * threshold)
     end
   end
 

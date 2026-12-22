@@ -324,6 +324,44 @@ defmodule BanterWeb.ChatLiveTest do
       refute has_element?(view, "#run-status")
     end
 
+    test "the context meter follows the stream and changes level", %{
+      conn: conn,
+      user: user,
+      conversation: conversation
+    } do
+      {:ok, provider} =
+        Banter.Providers.create_provider(user.id, %{
+          "name" => "p",
+          "type" => "openai_compatible",
+          "base_url" => "https://provider.test/v1",
+          "api_key" => "k"
+        })
+
+      {:ok, model} =
+        Banter.Providers.create_model(provider.id, %{"name" => "m", "context_limit" => 1000})
+
+      {:ok, view, _html} = live(conn, ~p"/c/#{conversation.id}")
+      assert has_element?(view, "#context-meter")
+      refute has_element?(view, "#context-meter[role=meter]")
+
+      view |> element("#model-form") |> render_change(%{model: "db:#{model.id}"})
+      assert has_element?(view, "#context-meter[aria-valuenow='0'][data-level=ok]")
+
+      send(view.pid, {:run_started, conversation.id})
+      send(view.pid, {:llm_reasoning_delta, String.duplicate("x", 400)})
+      assert has_element?(view, "#context-meter[aria-valuenow='100'][data-level=ok]")
+
+      send(view.pid, {:llm_delta, String.duplicate("x", 2400)})
+      assert has_element?(view, "#context-meter[aria-valuenow='700'][data-level=warn]")
+
+      {:ok, message} =
+        Conversations.create_message(conversation, %{role: "assistant", content: "done"})
+
+      {:ok, _} = Conversations.create_message_usage(message, %{total_tokens: 850})
+      send(view.pid, {:message_appended, message})
+      assert has_element?(view, "#context-meter[aria-valuenow='850'][data-level=high]")
+    end
+
     test "surfaces run failures as a flash error", %{conn: conn, conversation: conversation} do
       Runner.subscribe(conversation.id)
       MockLLM.set_script([{:error, "provider exploded"}])

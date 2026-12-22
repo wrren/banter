@@ -199,6 +199,114 @@ defmodule BanterWeb.ChatComponents do
     """
   end
 
+  @doc """
+  Renders how full the model's context window is: a segmented gauge with
+  a tick where compaction runs. It turns amber when approaching the tick
+  and red past it. `pending` tokens (the reply being streamed) extend the
+  fill as a pulsing, dimmer section.
+
+  Without a known `limit` only the token count is shown.
+  """
+  attr :tokens, :integer, required: true
+  attr :pending, :integer, default: 0
+  attr :limit, :integer, default: nil
+  attr :threshold, :float, required: true
+
+  def context_meter(%{limit: nil} = assigns) do
+    ~H"""
+    <div id="context-meter" title="Context limit unknown for this model" class="tabular-nums">
+      context ~{format_tokens(@tokens + @pending)} tokens
+    </div>
+    """
+  end
+
+  def context_meter(assigns) do
+    total = assigns.tokens + assigns.pending
+    fraction = total / assigns.limit
+
+    level =
+      cond do
+        fraction >= assigns.threshold -> "high"
+        fraction >= assigns.threshold * 0.75 -> "warn"
+        true -> "ok"
+      end
+
+    assigns =
+      assign(assigns,
+        total: total,
+        level: level,
+        settled_width: percent_width(assigns.tokens / assigns.limit),
+        total_width: percent_width(fraction),
+        threshold_width: percent_width(assigns.threshold),
+        percent: format_percent(fraction)
+      )
+
+    ~H"""
+    <div
+      id="context-meter"
+      role="meter"
+      aria-label="Context usage"
+      aria-valuemin="0"
+      aria-valuemax={@limit}
+      aria-valuenow={min(@total, @limit)}
+      aria-valuetext={"#{@percent} of context used"}
+      data-level={@level}
+      title={"~#{format_tokens(@total)} of #{format_tokens(@limit)} tokens · older messages are summarized at #{format_percent(@threshold)}"}
+      class="flex items-center gap-2 tabular-nums"
+    >
+      <span>context</span>
+      <div class="relative h-[0.7em] w-[9em]">
+        <div class="context-meter-track absolute inset-0 bg-term-border">
+          <div
+            :if={@pending > 0}
+            class={[
+              "absolute inset-y-0 left-0 animate-pulse opacity-50 transition-[width,background-color] duration-300 ease-out",
+              level_bg(@level)
+            ]}
+            style={"width: #{@total_width}"}
+          />
+          <div
+            id="context-meter-fill"
+            class={[
+              "absolute inset-y-0 left-0 transition-[width,background-color] duration-700 ease-out",
+              level_bg(@level)
+            ]}
+            style={"width: #{@settled_width}"}
+          />
+        </div>
+        <div
+          class="absolute -inset-y-[0.15em] w-px bg-term-dim"
+          style={"left: #{@threshold_width}"}
+        />
+      </div>
+      <span class={["transition-colors duration-700", level_text(@level)]}>{@percent}</span>
+      <span>{format_tokens(@total)} / {format_tokens(@limit)}</span>
+    </div>
+    """
+  end
+
+  defp level_bg("ok"), do: "bg-term-green"
+  defp level_bg("warn"), do: "bg-term-amber"
+  defp level_bg("high"), do: "bg-term-red"
+
+  defp level_text("ok"), do: "text-term-dim"
+  defp level_text("warn"), do: "text-term-amber"
+  defp level_text("high"), do: "text-term-red"
+
+  defp percent_width(fraction), do: "#{Float.round(min(fraction, 1.0) * 100, 1)}%"
+
+  defp format_percent(fraction) when fraction > 0 and fraction < 0.01, do: "<1%"
+  defp format_percent(fraction), do: "#{round(fraction * 100)}%"
+
+  defp format_tokens(count) when count >= 999_950, do: "#{short_float(count / 1_000_000)}M"
+  defp format_tokens(count) when count >= 1_000, do: "#{short_float(count / 1_000)}k"
+  defp format_tokens(count), do: to_string(count)
+
+  # One decimal place, dropped when it is zero: 128.0 -> "128", 12.4 -> "12.4"
+  defp short_float(value) do
+    value |> :erlang.float_to_binary(decimals: 1) |> String.replace_suffix(".0", "")
+  end
+
   @doc false
   def tool_name(tool_call), do: get_in(tool_call, ["function", "name"]) || "unknown_tool"
 

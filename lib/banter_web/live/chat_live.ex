@@ -28,6 +28,7 @@ defmodule BanterWeb.ChatLive do
         reasoning_tail: "",
         running: false,
         status: nil,
+        context: nil,
         tools: visible_tools(user),
         providers: Providers.list_providers(user.id),
         models: LLM.available_models(),
@@ -92,6 +93,7 @@ defmodule BanterWeb.ChatLive do
            status: "thinking…",
            form: to_form(%{"content" => ""})
          )
+         |> refresh_context()
          |> refresh_conversations()}
     end
   end
@@ -137,7 +139,7 @@ defmodule BanterWeb.ChatLive do
     with %Conversation{} = conversation <- socket.assigns.conversation,
          {:ok, attrs} <- model_selection_attrs(selection, socket.assigns) do
       {:ok, conversation} = Conversations.update_conversation(conversation, attrs)
-      {:noreply, assign(socket, :conversation, conversation)}
+      {:noreply, socket |> assign(:conversation, conversation) |> refresh_context()}
     else
       _ -> {:noreply, socket}
     end
@@ -187,6 +189,7 @@ defmodule BanterWeb.ChatLive do
     socket =
       socket
       |> stream_insert(:messages, message)
+      |> refresh_context()
       |> refresh_conversations()
 
     socket =
@@ -217,7 +220,7 @@ defmodule BanterWeb.ChatLive do
   end
 
   def handle_info({:compaction_finished, _id}, socket) do
-    {:noreply, assign(socket, :status, "compaction complete")}
+    {:noreply, socket |> assign(:status, "compaction complete") |> refresh_context()}
   end
 
   def handle_info({:run_failed, _id, reason}, socket) do
@@ -290,6 +293,7 @@ defmodule BanterWeb.ChatLive do
     |> clear_draft()
     |> assign(
       conversation: nil,
+      context: nil,
       running: false,
       status: nil,
       page_title: "banter"
@@ -310,6 +314,7 @@ defmodule BanterWeb.ChatLive do
       running: Runner.running?(conversation.id),
       page_title: conversation.title
     )
+    |> refresh_context()
     |> refresh_conversations()
     |> stream(:messages, Conversations.list_messages(conversation), reset: true)
   end
@@ -339,6 +344,16 @@ defmodule BanterWeb.ChatLive do
       reasoning_stable: "",
       reasoning_tail: ""
     )
+  end
+
+  defp refresh_context(socket) do
+    assign(socket, :context, Conversations.context_usage(socket.assigns.conversation))
+  end
+
+  # Estimated size of the reply being streamed, so the context meter moves
+  # with it; replaced by the provider's own count once the reply is saved.
+  defp draft_tokens(draft, reasoning) do
+    Conversations.estimate_tokens(byte_size(draft || "") + byte_size(reasoning || ""))
   end
 
   defp maybe_unsubscribe(socket, %Conversation{} = conversation) do
