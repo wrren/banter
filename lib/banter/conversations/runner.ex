@@ -27,7 +27,7 @@ defmodule Banter.Conversations.Runner do
   alias Banter.Conversations.Conversation
 
   @pubsub Banter.PubSub
-  @max_tool_iterations 8
+  @max_tool_iterations 20
 
   @doc """
   Subscribes the calling process to events for the given conversation.

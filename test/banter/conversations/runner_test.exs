@@ -285,7 +285,7 @@ defmodule Banter.Conversations.RunnerTest do
   test "tool call loops are capped", %{conversation: conversation} do
     MockTool.set_result({:ok, "again"})
 
-    MockLLM.set_script(for _ <- 1..10, do: {:tool_call, "mock_tool", %{"input" => "loop"}})
+    MockLLM.set_script(for _ <- 1..20, do: {:tool_call, "mock_tool", %{"input" => "loop"}})
 
     assert {:error, "too many tool calls"} = Runner.run(conversation.id)
 
