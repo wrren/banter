@@ -223,4 +223,70 @@ defmodule Banter.LLM.OpenAITest do
 
     assert {:ok, _, _usage} = OpenAI.chat([], model: "other-model", stream_to: self())
   end
+
+  describe "list_models/1" do
+    @opts [base_url: "https://other.test/v1", api_key: "other-key"]
+
+    test "returns sorted models with any reported metadata" do
+      Req.Test.stub(OpenAI, fn conn ->
+        assert conn.method == "GET"
+        assert conn.host == "other.test"
+        assert conn.request_path == "/v1/models"
+        assert Plug.Conn.get_req_header(conn, "authorization") == ["Bearer other-key"]
+
+        Req.Test.json(conn, %{
+          "object" => "list",
+          "data" => [
+            %{"id" => "plain", "object" => "model"},
+            %{
+              "id" => "openrouter",
+              "context_length" => 1000,
+              "supported_parameters" => ["tools"]
+            },
+            %{"id" => "no-tools", "context_length" => 1000, "supported_parameters" => []},
+            %{"id" => "vllm", "max_model_len" => 2000},
+            %{"id" => "llama", "meta" => %{"n_ctx" => 3000, "n_ctx_train" => 9000}},
+            %{"id" => "null-meta", "meta" => nil},
+            %{"object" => "malformed"}
+          ]
+        })
+      end)
+
+      assert OpenAI.list_models(@opts) ==
+               {:ok,
+                [
+                  %{name: "llama", context_limit: 3000, supports_tools: nil},
+                  %{name: "no-tools", context_limit: 1000, supports_tools: false},
+                  %{name: "null-meta", context_limit: nil, supports_tools: nil},
+                  %{name: "openrouter", context_limit: 1000, supports_tools: true},
+                  %{name: "plain", context_limit: nil, supports_tools: nil},
+                  %{name: "vllm", context_limit: 2000, supports_tools: nil}
+                ]}
+    end
+
+    test "never sends the globally configured key" do
+      Req.Test.stub(OpenAI, fn conn ->
+        assert Plug.Conn.get_req_header(conn, "authorization") == []
+        Req.Test.json(conn, %{"data" => []})
+      end)
+
+      assert {:ok, []} = OpenAI.list_models(base_url: "https://other.test/v1")
+    end
+
+    test "reports HTTP, transport and format errors" do
+      Req.Test.stub(OpenAI, fn conn ->
+        conn
+        |> Plug.Conn.put_status(401)
+        |> Req.Test.json(%{"error" => %{"message" => "bad key"}})
+      end)
+
+      assert {:error, "HTTP 401: bad key"} = OpenAI.list_models(@opts)
+
+      Req.Test.stub(OpenAI, &Req.Test.transport_error(&1, :econnrefused))
+      assert {:error, "connection refused"} = OpenAI.list_models(@opts)
+
+      Req.Test.stub(OpenAI, &Req.Test.html(&1, "<html></html>"))
+      assert {:error, "the endpoint did not return a model list"} = OpenAI.list_models(@opts)
+    end
+  end
 end

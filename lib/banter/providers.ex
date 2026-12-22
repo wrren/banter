@@ -68,6 +68,17 @@ defmodule Banter.Providers do
     Crypto.decrypt(provider.encrypted_api_key)
   end
 
+  @doc """
+  Asks the provider's endpoint which models it serves. Nothing is stored;
+  see `Banter.LLM.OpenAI.list_models/1` for the result shape.
+  """
+  def discover_models(%Provider{type: "openai_compatible"} = provider) do
+    Banter.LLM.OpenAI.list_models(
+      base_url: provider.base_url,
+      api_key: decrypt_api_key(provider)
+    )
+  end
+
   def get_model!(id), do: Repo.get!(Model, id)
 
   def get_model(id), do: Repo.get(Model, id)

@@ -11,6 +11,13 @@ defmodule BanterWeb.SettingsLive do
   alias Banter.{Accounts, Providers}
   alias BanterWeb.Theme
 
+  # Endpoints like OpenRouter list hundreds of models; render only the
+  # first matches and let the filter narrow the rest.
+  @max_discovered_shown 50
+
+  # Used for models whose endpoint doesn't report a context limit.
+  @fallback_context_limit "128000"
+
   @impl true
   def mount(_params, _session, socket) do
     user = socket.assigns.current_scope.user
@@ -21,8 +28,9 @@ defmodule BanterWeb.SettingsLive do
      assign(socket,
        form: to_form(Accounts.change_user_password(user)),
        providers: providers,
-       provider_form: to_form(%{}, as: :provider),
+       provider_form: new_provider_form(),
        model_forms: %{},
+       discoveries: %{},
        themes: Theme.themes(),
        page_title: "settings · banter"
      )}
@@ -61,13 +69,19 @@ defmodule BanterWeb.SettingsLive do
     user = socket.assigns.current_scope.user
 
     case Providers.create_provider(user.id, params) do
-      {:ok, _provider} ->
+      {:ok, provider} ->
         providers = Providers.list_providers(user.id)
 
-        {:noreply,
-         socket
-         |> assign(providers: providers, provider_form: to_form(%{}, as: :provider))
-         |> put_flash(:info, "Provider added.")}
+        socket =
+          socket
+          |> assign(providers: providers, provider_form: new_provider_form())
+          |> put_flash(:info, "Provider added.")
+
+        if params["discover_models"] == "true" do
+          {:noreply, start_discovery(socket, provider)}
+        else
+          {:noreply, socket}
+        end
 
       {:error, changeset} ->
         {:noreply, assign(socket, provider_form: to_form(changeset, as: :provider))}
@@ -91,6 +105,66 @@ defmodule BanterWeb.SettingsLive do
 
       :error ->
         {:noreply, socket}
+    end
+  end
+
+  def handle_event("discover_models", %{"provider_id" => provider_id}, socket) do
+    case find_provider(socket, provider_id) do
+      nil -> {:noreply, socket}
+      provider -> {:noreply, start_discovery(socket, provider)}
+    end
+  end
+
+  def handle_event("close_discovery", %{"provider_id" => provider_id}, socket) do
+    case find_provider(socket, provider_id) do
+      nil ->
+        {:noreply, socket}
+
+      provider ->
+        {:noreply,
+         socket
+         |> cancel_async({:discover_models, provider.id})
+         |> update(:discoveries, &Map.delete(&1, provider.id))}
+    end
+  end
+
+  def handle_event(
+        "update_discovery",
+        %{"provider_id" => provider_id, "discovery" => params},
+        socket
+      ) do
+    with %{id: id} <- find_provider(socket, provider_id),
+         %{} = discovery <- socket.assigns.discoveries[id] do
+      {:noreply, put_discovery(socket, id, %{discovery | form: discovery_form(id, params)})}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event(
+        "add_discovered_model",
+        %{"provider_id" => provider_id, "name" => name},
+        socket
+      ) do
+    with %{id: id} <- find_provider(socket, provider_id),
+         %{} = discovery <- socket.assigns.discoveries[id],
+         %{} = model <- Enum.find(discovery.models, &(&1.name == name)) do
+      attrs = %{
+        "name" => model.name,
+        "context_limit" => model.context_limit || discovery.form[:context_limit].value,
+        "supports_tools" => model.supports_tools != false
+      }
+
+      case Providers.create_model(id, attrs) do
+        {:ok, _model} ->
+          providers = Providers.list_providers(socket.assigns.current_scope.user.id)
+          {:noreply, assign(socket, providers: providers)}
+
+        {:error, changeset} ->
+          {:noreply, put_flash(socket, :error, "Couldn't add #{name}: #{first_error(changeset)}")}
+      end
+    else
+      _ -> {:noreply, socket}
     end
   end
 
@@ -166,6 +240,182 @@ defmodule BanterWeb.SettingsLive do
       _ ->
         {:noreply, socket}
     end
+  end
+
+  @impl true
+  def handle_async({:discover_models, provider_id}, result, socket) do
+    case socket.assigns.discoveries[provider_id] do
+      nil ->
+        {:noreply, socket}
+
+      discovery ->
+        discovery =
+          case result do
+            {:ok, {:ok, models}} ->
+              %{discovery | status: :ok, models: models}
+
+            {:ok, {:error, reason}} ->
+              %{discovery | status: :error, error: reason}
+
+            {:exit, _reason} ->
+              %{discovery | status: :error, error: "the request could not be completed"}
+          end
+
+        {:noreply, put_discovery(socket, provider_id, discovery)}
+    end
+  end
+
+  defp start_discovery(socket, provider) do
+    discovery = %{
+      status: :loading,
+      models: [],
+      error: nil,
+      form:
+        discovery_form(provider.id, %{
+          "filter" => "",
+          "context_limit" => @fallback_context_limit
+        })
+    }
+
+    socket
+    |> put_discovery(provider.id, discovery)
+    |> start_async({:discover_models, provider.id}, fn -> Providers.discover_models(provider) end)
+  end
+
+  defp put_discovery(socket, provider_id, discovery) do
+    update(socket, :discoveries, &Map.put(&1, provider_id, discovery))
+  end
+
+  defp discovery_form(provider_id, params) do
+    to_form(params, as: :discovery, id: "discovery-#{provider_id}")
+  end
+
+  defp new_provider_form, do: to_form(%{"discover_models" => "true"}, as: :provider)
+
+  # `@providers` only ever holds the current user's providers.
+  defp find_provider(socket, id) do
+    Enum.find(socket.assigns.providers, &(to_string(&1.id) == id))
+  end
+
+  defp first_error(changeset) do
+    [{field, error} | _] = changeset.errors
+    "#{Phoenix.Naming.humanize(field)} #{translate_error(error)}"
+  end
+
+  attr :provider, :map, required: true
+  attr :discovery, :map, required: true
+
+  defp discovery_panel(assigns) do
+    filter = String.downcase(String.trim(assigns.discovery.form[:filter].value || ""))
+
+    matches =
+      Enum.filter(assigns.discovery.models, &String.contains?(String.downcase(&1.name), filter))
+
+    assigns =
+      assign(assigns,
+        shown: Enum.take(matches, @max_discovered_shown),
+        match_count: length(matches),
+        added: MapSet.new(assigns.provider.models, & &1.name),
+        unknown_limits?: Enum.any?(assigns.discovery.models, &is_nil(&1.context_limit))
+      )
+
+    ~H"""
+    <div
+      id={"discovery-panel-#{@provider.id}"}
+      class="space-y-2 rounded border border-term-border bg-term-bg p-3"
+    >
+      <div class="flex items-center justify-between">
+        <p class="text-xs text-term-dim">available models</p>
+        <button
+          type="button"
+          id={"close-discovery-#{@provider.id}"}
+          phx-click="close_discovery"
+          phx-value-provider_id={@provider.id}
+          title="Close"
+          class="text-term-faint transition-colors hover:text-term-fg cursor-pointer"
+        >
+          <.icon name="hero-x-mark" class="size-3.5" />
+        </button>
+      </div>
+
+      <%= cond do %>
+        <% @discovery.status == :loading -> %>
+          <p class="flex items-center gap-1.5 text-xs text-term-faint">
+            <.icon name="hero-arrow-path" class="size-3 animate-spin" /> asking {@provider.base_url}…
+          </p>
+        <% @discovery.status == :error -> %>
+          <p id={"discovery-error-#{@provider.id}"} class="break-words text-xs text-term-red">
+            model discovery failed: {@discovery.error}
+          </p>
+          <p class="text-xs text-term-faint">you can still add models by name below</p>
+        <% @discovery.models == [] -> %>
+          <p class="text-xs text-term-faint">the endpoint reported no models</p>
+        <% true -> %>
+          <.form
+            for={@discovery.form}
+            id={"discovery-form-#{@provider.id}"}
+            phx-change="update_discovery"
+            phx-submit="update_discovery"
+          >
+            <input type="hidden" name="provider_id" value={@provider.id} />
+            <div class={["grid items-end gap-2", @unknown_limits? && "grid-cols-[1fr_10rem]"]}>
+              <.input
+                field={@discovery.form[:filter]}
+                type="text"
+                label="filter"
+                placeholder="type to search"
+                autocomplete="off"
+                phx-debounce="150"
+              />
+              <.input
+                :if={@unknown_limits?}
+                field={@discovery.form[:context_limit]}
+                type="number"
+                label="context if unknown"
+                min="1"
+              />
+            </div>
+          </.form>
+
+          <ul id={"discovered-models-#{@provider.id}"} class="max-h-72 space-y-1 overflow-y-auto">
+            <li
+              :for={model <- @shown}
+              class="flex items-center gap-3 rounded px-2 py-1 transition-colors hover:bg-term-panel"
+            >
+              <span class="min-w-0 flex-1 truncate text-sm text-term-fg" title={model.name}>
+                {model.name}
+              </span>
+              <span class="shrink-0 text-xs text-term-faint">
+                {format_context_limit(model.context_limit)} ctx<span :if={
+                  model.supports_tools == false
+                }> · no tools</span>
+              </span>
+              <span
+                :if={MapSet.member?(@added, model.name)}
+                class="w-12 shrink-0 text-right text-xs text-term-faint"
+              >
+                added
+              </span>
+              <button
+                :if={!MapSet.member?(@added, model.name)}
+                type="button"
+                phx-click="add_discovered_model"
+                phx-value-provider_id={@provider.id}
+                phx-value-name={model.name}
+                aria-label={"Add #{model.name}"}
+                class="w-12 shrink-0 text-right text-xs text-term-green transition-opacity hover:opacity-70 cursor-pointer"
+              >
+                + add
+              </button>
+            </li>
+          </ul>
+          <p :if={@match_count == 0} class="text-xs text-term-faint">no models match</p>
+          <p :if={@match_count > length(@shown)} class="text-xs text-term-faint">
+            showing {length(@shown)} of {@match_count} — filter to narrow the list
+          </p>
+      <% end %>
+    </div>
+    """
   end
 
   @impl true
@@ -390,7 +640,7 @@ defmodule BanterWeb.SettingsLive do
                       :if={provider.models == []}
                       class="rounded border border-dashed border-term-border px-3 py-3 text-center text-xs text-term-faint"
                     >
-                      no models yet — add one below
+                      no models yet — discover them or add one by name
                     </div>
 
                     <div
@@ -420,6 +670,22 @@ defmodule BanterWeb.SettingsLive do
                         <.icon name="hero-x-mark" class="size-3.5" />
                       </button>
                     </div>
+
+                    <button
+                      :if={!Map.has_key?(@discoveries, provider.id)}
+                      type="button"
+                      id={"discover-models-#{provider.id}"}
+                      phx-click="discover_models"
+                      phx-value-provider_id={provider.id}
+                      class="inline-flex items-center gap-1.5 rounded border border-term-border px-2.5 py-1 text-xs text-term-cyan transition-colors cursor-pointer hover:border-term-cyan/50 hover:bg-term-cyan/10"
+                    >
+                      <.icon name="hero-magnifying-glass" class="size-3" /> discover models
+                    </button>
+                    <.discovery_panel
+                      :if={@discoveries[provider.id]}
+                      provider={provider}
+                      discovery={@discoveries[provider.id]}
+                    />
 
                     <.form
                       :let={f}
@@ -507,6 +773,11 @@ defmodule BanterWeb.SettingsLive do
                       placeholder="sk-..."
                       autocomplete="off"
                       required
+                    />
+                    <.input
+                      field={@provider_form[:discover_models]}
+                      type="checkbox"
+                      label="discover available models after adding"
                     />
                     <.button
                       id="add-provider-button"

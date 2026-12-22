@@ -35,6 +35,9 @@ config :banter, Banter.LLM.OpenAI,
   models: ["test-model"],
   plug: {Req.Test, Banter.LLM.OpenAI}
 
+# Fixed key for encrypting provider API keys in tests
+config :banter, :api_key_encryption_key, "test-api-key-encryption-key-0000"
+
 # Route tool HTTP requests through Req.Test stubs
 config :banter, Banter.Tools.WebSearch,
   api_key: "test-brave-key",

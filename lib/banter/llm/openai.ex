@@ -36,6 +36,89 @@ defmodule Banter.LLM.OpenAI do
     end
   end
 
+  @doc """
+  Lists the models served by an OpenAI-compatible endpoint (`GET /models`).
+
+  Requires `:base_url`; `:api_key` is optional. Neither falls back to the
+  application config, so the global key is never sent to another endpoint.
+
+  Only the model id is standard. `:context_limit` and `:supports_tools`
+  are filled in from common extensions (OpenRouter, vLLM, Groq,
+  llama.cpp) and are `nil` when the server doesn't report them.
+  """
+  @spec list_models(keyword()) ::
+          {:ok,
+           [
+             %{
+               name: String.t(),
+               context_limit: pos_integer() | nil,
+               supports_tools: boolean() | nil
+             }
+           ]}
+          | {:error, String.t()}
+  def list_models(opts) do
+    [
+      base_url: Keyword.fetch!(opts, :base_url),
+      url: "/models",
+      headers: auth_headers(Keyword.get(opts, :api_key)),
+      retry: false,
+      receive_timeout: 15_000
+    ]
+    |> Keyword.merge(req_options())
+    |> Req.new()
+    |> Req.get()
+    |> case do
+      {:ok, %{status: status, body: %{"data" => data}}}
+      when status in 200..299 and is_list(data) ->
+        models =
+          for %{"id" => id} = entry when is_binary(id) and id != "" <- data do
+            %{
+              name: id,
+              context_limit: reported_context_limit(entry),
+              supports_tools: reported_tool_support(entry)
+            }
+          end
+
+        {:ok, models |> Enum.uniq_by(& &1.name) |> Enum.sort_by(& &1.name)}
+
+      {:ok, %{status: status}} when status in 200..299 ->
+        {:error, "the endpoint did not return a model list"}
+
+      {:ok, %{status: status, body: %{"error" => %{"message" => message}}}}
+      when is_binary(message) ->
+        {:error, "HTTP #{status}: #{String.slice(message, 0, 300)}"}
+
+      {:ok, %{status: status}} ->
+        {:error, "HTTP #{status}"}
+
+      {:error, exception} ->
+        {:error, Exception.message(exception)}
+    end
+  end
+
+  defp reported_context_limit(entry) do
+    meta = if is_map(entry["meta"]), do: entry["meta"], else: %{}
+
+    Enum.find(
+      [
+        # OpenRouter, vLLM, Groq
+        entry["context_length"],
+        entry["max_model_len"],
+        entry["context_window"],
+        # llama.cpp: the running context size, else the model's maximum
+        meta["n_ctx"],
+        meta["n_ctx_train"]
+      ],
+      &(is_integer(&1) and &1 > 0)
+    )
+  end
+
+  # OpenRouter lists the request parameters each model accepts.
+  defp reported_tool_support(%{"supported_parameters" => params}) when is_list(params),
+    do: "tools" in params
+
+  defp reported_tool_support(_entry), do: nil
+
   defp request_body(messages, model, tools) do
     body = %{"model" => model, "messages" => messages, "stream" => true}
 
@@ -84,12 +167,11 @@ defmodule Banter.LLM.OpenAI do
   end
 
   defp headers(opts) do
-    case Keyword.get(opts, :api_key) || config(:api_key) do
-      nil -> []
-      "" -> []
-      key -> [{"authorization", "Bearer #{key}"}]
-    end
+    auth_headers(Keyword.get(opts, :api_key) || config(:api_key))
   end
+
+  defp auth_headers(key) when key in [nil, ""], do: []
+  defp auth_headers(key), do: [{"authorization", "Bearer #{key}"}]
 
   ## Streaming accumulation
 
